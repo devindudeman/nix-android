@@ -277,6 +277,26 @@ DUMP
 )
 got=$(apk_signer_digests <<<"$signal_lineage")
 [ "$(wc -l <<<"$got")" -eq 2 ] || fail "apk_signer_digests: lineage digests miscounted"
+# apksigner 37 names the signature scheme in front of each signer.
+hybrid_rotated=$(cat <<'DUMP'
+V3.2 Hybrid Classical Signer: (minSdkVersion=36 (dev release=true), maxSdkVersion=2147483647) certificate SHA-256 digest: bb77a72efc60e66501ab75953af735874f82cfe52a70d035186a01b3482180f3
+V3.2 Hybrid PQC Signer: (minSdkVersion=36 (dev release=true), maxSdkVersion=2147483647) certificate SHA-256 digest: 6db4c701ac75b9a29b264dbae2027ad4d34792bee5b4f2c5d5834d960d2f4c81
+V3.1 Signer: (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: 681b0e56a796350c08647352a4db800cc44b2adc8f4c72fa350bd05d4d50264d
+V3.0 Signer: (minSdkVersion=24, maxSdkVersion=32) certificate SHA-256 digest: fb5dbd3c669af9fc236c6991e6387b7f11ff0590997f22d0f5c74ff40e04fca8
+V3.0 Signer: (minSdkVersion=24, maxSdkVersion=32) certificate SHA-1 digest: 1111111111111111111111111111111111111111
+Source Stamp Signer: certificate SHA-256 digest: 3257d599a49d2c961a471ca9843f59d341a405884583fc087df4237b733bbd6d
+DUMP
+)
+[ "$(apk_signer_digests <<<"$hybrid_rotated")" = "681b0e56a796350c08647352a4db800cc44b2adc8f4c72fa350bd05d4d50264d
+6db4c701ac75b9a29b264dbae2027ad4d34792bee5b4f2c5d5834d960d2f4c81
+bb77a72efc60e66501ab75953af735874f82cfe52a70d035186a01b3482180f3
+fb5dbd3c669af9fc236c6991e6387b7f11ff0590997f22d0f5c74ff40e04fca8" ] \
+  || fail "apk_signer_digests: scheme-prefixed signers dropped or stamp leaked"
+for signer in 'V1 Signer:' 'V1 Signer #1:' 'V2 Signer:' 'V2 Signer #2:' 'V3.0 Signer:'; do
+  [ "$(apk_signer_digests <<<"$signer certificate SHA-256 digest: fb5dbd3c669af9fc236c6991e6387b7f11ff0590997f22d0f5c74ff40e04fca8")" \
+    = fb5dbd3c669af9fc236c6991e6387b7f11ff0590997f22d0f5c74ff40e04fca8 ] \
+    || fail "apk_signer_digests: '$signer' line dropped"
+done
 apk_signer_digests </dev/null | grep -q . && fail "apk_signer_digests: empty input produced output"
 
 echo "✓ read-state parser fixtures passed"
