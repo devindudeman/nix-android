@@ -191,11 +191,27 @@ other_users_with_install() {
 # and apksigner 37's scheme prefix: "V2 Signer #N: ...", "V3.2 Hybrid PQC
 # Signer: ...") and rejects the Play "Source Stamp Signer" line — that digest
 # is Play's delivery stamp, not an app signing certificate. SHA-1/MD5 lines are
-# excluded by the {64} length anchor.
+# excluded by the 64-digit anchor. The scan is bounded because apksigner also
+# prints the subject and the names of unsigned entries verbatim, and both are
+# text the APK's author chose.
 apk_signer_digests() {
-  grep -E '^(V[0-9][^:]* )?Signer[ :]' \
-    | sed -n 's/.*certificate SHA-256 digest:[[:space:]]*\([0-9A-Fa-f]\{64\}\).*/\1/p' \
-    | tr 'A-F' 'a-f' | sort -u
+  awk '
+    # The name is the holder of the key speaking. Java quotes one with a line break
+    # in it, so an open quote means that the next lines are not from apksigner.
+    / certificate DN: / {
+      gsub(/\\./, "")
+      if (gsub(/"/, "") % 2) { n = 0; exit }
+      seen = 1
+      next
+    }
+    # Warnings follow the certificates and can quote file names out of the APK.
+    seen && /^(WARNING|ERROR): / { exit }
+    /^(V[0-9][^:]* )?Signer[ :].* certificate SHA-256 digest: [0-9A-Fa-f]+$/ {
+      seen = 1
+      if (length($NF) == 64) digest[n++] = tolower($NF)
+    }
+    END { for (i = 0; i < n; i++) print digest[i] }
+  ' | sort -u
 }
 
 # Installer of record for one package from `pm list packages -i --user N`
