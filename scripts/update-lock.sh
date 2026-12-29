@@ -130,7 +130,7 @@ inspect_release_asset() { # $1=package $2=downloaded asset $3=display name
     echo "APK signature did not verify for $p" >&2; [ -z "${tmp:-}" ] || rm -rf "$tmp"; return 1
   fi
   [ -z "${tmp:-}" ] || rm -rf "$tmp"
-  # Shared parser: both signer spellings, never the Play Source Stamp line.
+  # Shared parser: every signer spelling, never the Play Source Stamp line.
   signers_json=$(apk_signer_digests <<<"$certs" | jq -R . | jq -sc .)
   [ "$(jq -r 'length' <<<"$signers_json")" -gt 0 ] \
     || { echo "no APK signer certificate for $p" >&2; return 1; }

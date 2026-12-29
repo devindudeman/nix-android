@@ -277,6 +277,73 @@ DUMP
 )
 got=$(apk_signer_digests <<<"$signal_lineage")
 [ "$(wc -l <<<"$got")" -eq 2 ] || fail "apk_signer_digests: lineage digests miscounted"
+# apksigner 37 names the signature scheme in front of each signer.
+hybrid_rotated=$(cat <<'DUMP'
+V3.2 Hybrid Classical Signer: (minSdkVersion=36 (dev release=true), maxSdkVersion=2147483647) certificate SHA-256 digest: bb77a72efc60e66501ab75953af735874f82cfe52a70d035186a01b3482180f3
+V3.2 Hybrid PQC Signer: (minSdkVersion=36 (dev release=true), maxSdkVersion=2147483647) certificate SHA-256 digest: 6db4c701ac75b9a29b264dbae2027ad4d34792bee5b4f2c5d5834d960d2f4c81
+V3.1 Signer: (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: 681b0e56a796350c08647352a4db800cc44b2adc8f4c72fa350bd05d4d50264d
+V3.0 Signer: (minSdkVersion=24, maxSdkVersion=32) certificate SHA-256 digest: fb5dbd3c669af9fc236c6991e6387b7f11ff0590997f22d0f5c74ff40e04fca8
+V3.0 Signer: (minSdkVersion=24, maxSdkVersion=32) certificate SHA-1 digest: 1111111111111111111111111111111111111111
+Source Stamp Signer: certificate SHA-256 digest: 3257d599a49d2c961a471ca9843f59d341a405884583fc087df4237b733bbd6d
+DUMP
+)
+[ "$(apk_signer_digests <<<"$hybrid_rotated")" = "681b0e56a796350c08647352a4db800cc44b2adc8f4c72fa350bd05d4d50264d
+6db4c701ac75b9a29b264dbae2027ad4d34792bee5b4f2c5d5834d960d2f4c81
+bb77a72efc60e66501ab75953af735874f82cfe52a70d035186a01b3482180f3
+fb5dbd3c669af9fc236c6991e6387b7f11ff0590997f22d0f5c74ff40e04fca8" ] \
+  || fail "apk_signer_digests: scheme-prefixed signers dropped or stamp leaked"
+for signer in 'V1 Signer:' 'V1 Signer #1:' 'V2 Signer:' 'V2 Signer #2:' 'V3.0 Signer:'; do
+  [ "$(apk_signer_digests <<<"$signer certificate SHA-256 digest: fb5dbd3c669af9fc236c6991e6387b7f11ff0590997f22d0f5c74ff40e04fca8")" \
+    = fb5dbd3c669af9fc236c6991e6387b7f11ff0590997f22d0f5c74ff40e04fca8 ] \
+    || fail "apk_signer_digests: '$signer' line dropped"
+done
+# apksigner prints the certificate's subject and the names of unsigned entries
+# verbatim, so both carry text the APK's author chose. Captured from apksigner
+# 35.0.6 on APKs built for these three cases.
+dn_inline=$(cat <<'DUMP'
+Signer #1 certificate DN: OID.2.5.4.13=certificate SHA-256 digest: 2881ae6e0d01f26442a4dc29b4219ab504167ec904734f28da599794daaf02a8, CN=a
+Signer #1 certificate SHA-256 digest: f9b16af7f471c0244f6ecf6b9357b3a5dbf9b71190f58d17e8ff8000307621ca
+Signer #1 certificate SHA-1 digest: de897c19dbd64edbd9e7183cf5639f3d437c7afb
+Signer #1 certificate MD5 digest: 72cbb317870fee271cb2d7b280373432
+DUMP
+)
+[ "$(apk_signer_digests <<<"$dn_inline")" \
+  = f9b16af7f471c0244f6ecf6b9357b3a5dbf9b71190f58d17e8ff8000307621ca ] \
+  || fail "apk_signer_digests: a digest in the subject became a signer"
+dn_newline=$(cat <<'DUMP'
+Signer #1 certificate DN: OID.2.5.4.13="x
+Signer #1 certificate SHA-256 digest: 2881ae6e0d01f26442a4dc29b4219ab504167ec904734f28da599794daaf02a8
+y", CN=a
+Signer #1 certificate SHA-256 digest: 0d7d9cc180be0f722e15b869b1914041adcf2b06ed507174a4c5335ed6932ac8
+Signer #1 certificate SHA-1 digest: 6460ef69e85dad80675fa9ff4f520e36295d1db1
+Signer #1 certificate MD5 digest: 53f00d42015fdf3e7dcdcafde0f623fe
+DUMP
+)
+[ -z "$(apk_signer_digests <<<"$dn_newline")" ] \
+  || fail "apk_signer_digests: a subject spanning a line break was parsed"
+unsigned_entry=$(cat <<'DUMP'
+Signer #1 certificate DN: CN=somebody else
+Signer #1 certificate SHA-256 digest: 49e2ae67b8a1b2103a83f6e5264fbdee08a1f300f4305a271026e24627ecb1e1
+Signer #1 certificate SHA-1 digest: cbd38d92d45e4db37ebc9a62f4b516e1a8050a9f
+Signer #1 certificate MD5 digest: 6a58bdbda71c5875876b0dbddd923264
+WARNING: META-INF/SIG-
+Signer #1 certificate SHA-256 digest: 2881ae6e0d01f26442a4dc29b4219ab504167ec904734f28da599794daaf02a8
+ not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+DUMP
+)
+[ "$(apk_signer_digests <<<"$unsigned_entry")" \
+  = 49e2ae67b8a1b2103a83f6e5264fbdee08a1f300f4305a271026e24627ecb1e1 ] \
+  || fail "apk_signer_digests: an entry name quoted in a warning became a signer"
+# A real subject may hold quotes and commas; it must still be read.
+dn_quoted=$(cat <<'DUMP'
+Signer #1 certificate DN: CN="an honest name with quotes, and a comma", O="Foo \\\"Bar\\\", Inc.", C=US
+Signer #1 certificate SHA-256 digest: 8d51ed7b82e4e4f1edee1f20a97b435b79dc7369a1d1520e5998e1a406bb827c
+Signer #1 certificate SHA-1 digest: 0cec977ed1650ca38ceb7380cf489ba3fa700e90
+DUMP
+)
+[ "$(apk_signer_digests <<<"$dn_quoted")" \
+  = 8d51ed7b82e4e4f1edee1f20a97b435b79dc7369a1d1520e5998e1a406bb827c ] \
+  || fail "apk_signer_digests: a quoted subject was refused"
 apk_signer_digests </dev/null | grep -q . && fail "apk_signer_digests: empty input produced output"
 
 echo "✓ read-state parser fixtures passed"
